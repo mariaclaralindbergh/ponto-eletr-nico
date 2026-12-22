@@ -245,7 +245,7 @@ function reportData(){
    const regs=db.registros.filter(r=>r.usuarioId===u.id&&r.data===d).sort(sortRegs);
    let minutes=0;for(let i=0;i+1<regs.length;i+=2)minutes+=minOf(regs[i+1].hora)-minOf(regs[i].hora);
    const expected=(Number(u.jornada)||8)*60;
-   rows.push({nome:u.nome,matricula:u.matricula,data:d,batidas:regs.map(r=>`${TYPES[r.tipo]||r.tipo} ${r.hora}`).join(' · ')||'Sem batidas',trabalhado:minutes,previsto:expected,saldo:minutes-expected})
+   rows.push({nome:u.nome,matricula:u.matricula,data:d,batidas:regs.map(r=>`${TYPES[r.tipo]||r.tipo} ${r.hora}${r.origem==='organizador'?'*':''}`).join(' · ')||'Sem batidas',trabalhado:minutes,previsto:expected,saldo:minutes-expected})
   }
  }
  return {start,end,selected,workers,rows}
@@ -269,7 +269,7 @@ function printReport(){
  const groups=new Map();reportRows.forEach(r=>{const k=r.matricula;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r)});
  const signed=n=>(n>=0?'+':'')+fmtTime(n);
  const body=[...groups.values()].map(rows=>{const t=rows.reduce((a,r)=>a+r.trabalhado,0),p=rows.reduce((a,r)=>a+r.previsto,0),u=rows[0];
-  return `<section><h1>Relatório de ponto</h1><p><b>${esc(u.nome)}</b> (matrícula ${esc(u.matricula)})<br>Período: ${fmtDate(report.start)} a ${fmtDate(report.end)}</p><p>Horas trabalhadas: <b>${fmtTime(t)}</b> &nbsp; Horas previstas: <b>${fmtTime(p)}</b> &nbsp; Saldo do período: <b>${signed(t-p)}</b></p><table><thead><tr><th>Data</th><th>Batidas</th><th>Trabalhado</th><th>Previsto</th><th>Saldo</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${fmtDate(r.data)}</td><td>${esc(r.batidas)}</td><td>${fmtTime(r.trabalhado)}</td><td>${fmtTime(r.previsto)}</td><td>${signed(r.saldo)}</td></tr>`).join('')}</tbody></table><div class="sign">Empregado<br>${esc(u.nome)}</div></section>`}).join('');
+  return `<section><h1>Relatório de ponto</h1><p><b>${esc(u.nome)}</b> (matrícula ${esc(u.matricula)})<br>Período: ${fmtDate(report.start)} a ${fmtDate(report.end)}</p><p>Horas trabalhadas: <b>${fmtTime(t)}</b> &nbsp; Horas previstas: <b>${fmtTime(p)}</b> &nbsp; Saldo do período: <b>${signed(t-p)}</b></p><table><thead><tr><th>Data</th><th>Batidas</th><th>Trabalhado</th><th>Previsto</th><th>Saldo</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${fmtDate(r.data)}</td><td>${esc(r.batidas)}</td><td>${fmtTime(r.trabalhado)}</td><td>${fmtTime(r.previsto)}</td><td>${signed(r.saldo)}</td></tr>`).join('')}</tbody></table><p>* Lançamento manual feito pelo organizador.</p><div class="sign">Empregado<br>${esc(u.nome)}</div></section>`}).join('');
  win.document.write(`<html><head><meta charset="UTF-8"><title>Relatório de ponto</title><style>body{font:14px Arial;padding:20px}table{width:100%;border-collapse:collapse}th,td{padding:7px;border:1px solid #bbb;text-align:left}section+section{break-before:page;margin-top:40px}.sign{width:320px;margin:70px auto 0;padding-top:6px;border-top:1px solid #000;text-align:center;break-inside:avoid}</style></head><body>${body}<script>onload=()=>print()<\/script></body></html>`);win.document.close()
 }
 function sendUsers(){const usuarios=db.usuarios.map(({id,nome,matricula,senha,perfil,jornada,escala})=>({id,nome,matricula,senha,perfil,jornada,escala}));postCloud({acao:'cadastro',usuarios})}
@@ -299,6 +299,35 @@ loadDB();renderLogin();setInterval(clockTick,1000);
   function paint(){const on=i.type==='text';b.innerHTML=eye+(on?'<path d="M4 4l16 16"/>':'')+'</svg>';b.setAttribute('aria-label',on?'Ocultar senha':'Mostrar senha');b.title=b.getAttribute('aria-label')}
   b.onclick=()=>{i.type=i.type==='password'?'text':'password';paint()};paint();w.appendChild(b)})}
  new MutationObserver(add).observe(document.documentElement,{childList:true,subtree:true});add();
+})();
+</script>
+<script>
+/* Importação de batidas da folha de ponto (somente organizador) */
+(function(){
+ const base=teamView;
+ window.teamView=()=>base()+`<section class="card"><h2>Importar folha de ponto</h2><p class="hint">Escolha o arquivo .json. As batidas entram como lançamento manual; horários futuros ficam de fora.</p><input type="file" accept=".json,application/json" onchange="importSheet(this)"></section>`;
+ const clean=s=>String(s).trim().toLowerCase();
+ window.importSheet=async input=>{
+  if(!isManager()||!input.files[0])return;
+  try{
+   const data=JSON.parse(await input.files[0].text()),now=new Date(),add=[],missing=[],off=new Set();let skipped=0;
+   for(const f of data.funcionarios){
+    const u=db.usuarios.find(x=>x.perfil==='funcionario'&&clean(x.nome)===clean(f.nome));if(!u){missing.push(f.nome);continue}
+    for(const [day,times] of Object.entries(f.horarios)){
+     const date=`${data.mes}-${pad(day)}`;
+     if(db.registros.some(r=>r.usuarioId===u.id&&r.data===date)){skipped++;continue}
+     times.forEach((hora,i)=>{if(new Date(`${date}T${hora}:00`)<=now){add.push({id:'imp-'+u.id+'-'+date+'-'+i,usuarioId:u.id,data:date,hora,tipo:ORDER[i],origem:'organizador',motivo:'Transcrito da folha de ponto'});if(!getDays(u).includes(new Date(date+'T12:00:00').getDay()))off.add(u.nome)}})
+    }
+   }
+   let text=`Importar ${add.length} batidas?`;
+   if(missing.length)text+=`\nNão cadastrados (ficam de fora): ${missing.join(', ')}.`;
+   if(skipped)text+=`\n${skipped} dia(s) já tinham registro e não serão alterados.`;
+   if(off.size)text+=`\nConfira a escala de: ${[...off].join(', ')}. Dias marcados como folga não aparecem no relatório.`;
+   if(add.length&&confirm(text)){db.registros.push(...add);saveDB();render();showMsg(add.length+' batidas importadas.')}
+   else if(!add.length)alert(text)
+  }catch{showMsg('Não foi possível ler o arquivo.','error')}
+  input.value=''
+ };
 })();
 </script>
 </body>
