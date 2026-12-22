@@ -150,7 +150,7 @@ function render(){
 function backupView(){
  return `<section class="card"><h2>Backup e sincronização</h2><div class="actions">
  <button class="secondary" onclick="exportData()">Exportar dados</button><button class="secondary" onclick="$('importFile').click()">Importar dados</button>
- ${isManager()?'<button class="secondary" onclick="pullCloud()">Atualizar equipe agora</button><button class="secondary" onclick="sendUsers()">Enviar cadastro à nuvem</button><button onclick="sendAllRecords()">Enviar registros à nuvem</button>':'<button class="secondary" onclick="syncUsers()">Atualizar cadastro</button><button onclick="sendMyRecords()">Enviar meus registros agora</button>'}
+ ${isManager()?'<button class="secondary" onclick="pullCloud()">Atualizar equipe agora</button><button class="secondary" onclick="sendUsers()">Enviar cadastro à nuvem</button><button onclick="sendAllRecords()">Enviar registros à nuvem</button><button class="secondary" onclick="this.nextElementSibling.click()">Importar folha de ponto</button><input id="sheetFile" class="hidden" type="file" accept=".json,application/json" onchange="importSheet(this)">':'<button class="secondary" onclick="syncUsers()">Atualizar cadastro</button><button onclick="sendMyRecords()">Enviar meus registros agora</button>'}
  <input id="importFile" class="hidden" type="file" accept=".json,application/json" onchange="importData(this)"></div><p id="cloudStatus" class="hint"></p><p class="foot">Dados salvos neste navegador. Use Exportar para guardar uma cópia ou levar para outro aparelho.</p></section>`
 }
 function pointView(){
@@ -328,8 +328,6 @@ loadDB();renderLogin();setInterval(clockTick,1000);
 <script>
 /* Importação de batidas da folha de ponto (somente organizador) */
 (function(){
- const base=teamView;
- window.teamView=()=>base()+`<section class="card"><h2>Importar folha de ponto</h2><p class="hint">Escolha o arquivo .json. As batidas entram como lançamento manual; horários futuros ficam de fora.</p><input type="file" accept=".json,application/json" onchange="importSheet(this)"></section>`;
  const clean=s=>String(s).trim().toLowerCase();
  window.importSheet=async input=>{
   if(!isManager()||!input.files[0])return;
