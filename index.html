@@ -104,6 +104,7 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid #e2e8f0;white-space:no
 <script>
 const KEY='registroPonto.v1';
 const CONF_KEY='registroPonto.nuvem';
+const CHAVE_KEY='registroPonto.chave';
 const TIPOS={entrada:'Entrada',saida_almoco:'Saída almoço',retorno_almoco:'Retorno almoço',saida:'Saída'};
 const ORDEM=Object.keys(TIPOS);
 let db={usuarios:[],registros:[],relatorios:[]}, atual=null, aba='ponto', editUid=null;
@@ -131,6 +132,14 @@ function origemTag(r){return r.origem==='organizador'?`<span class="tag org">Aju
 
 function nuvemConf(){try{return JSON.parse(localStorage.getItem(CONF_KEY))||null;}catch(e){return null;}}
 function nuvemUrl(){const c=nuvemConf();return c&&c.url?c.url:'/.netlify/functions/ponto';}
+function chaveNuvem(pedir){
+ let c=localStorage.getItem(CHAVE_KEY);
+ if(!c&&pedir){
+  c=prompt('Digite a senha de sincronização (a mesma da variável CHAVE_PONTO no Netlify). Ela será guardada só neste aparelho.');
+  if(c&&c.trim()){c=c.trim();localStorage.setItem(CHAVE_KEY,c);}else c='';
+ }
+ return c||'';
+}
 
 function exemplos(){
  const m=mesAtual(), d1=m+'-01', d2=m+'-02';
@@ -294,7 +303,7 @@ function entrar(u){
  $('app').classList.remove('oculto');
  $('quem').textContent=u.nome+' · '+(u.perfil==='organizador'?'Organizador':'Funcionário');
  renderAba();
- if(u.perfil==='organizador') puxarNuvem();
+ if(u.perfil==='organizador') puxarNuvem(false);
 }
 function sair(){editUid=null;renderLogin();}
 function mudarAba(a){aba=a;if(a!=='usuarios')editUid=null;renderAba();}
@@ -576,9 +585,15 @@ function limparExemplos(){
 function estadoNuvem(t){const el=$('estado-nuvem');if(el)el.textContent=t;}
 async function enviarNuvem(silencioso){
  if(!atual||atual.perfil==='organizador') return;
+ const chave=chaveNuvem(!silencioso);
+ if(!chave){
+  estadoNuvem('Envio pendente: informe a senha de sincronização pelo botão "Enviar meus registros agora".');
+  return;
+ }
  const pacote={tipo:'envio-ponto',de:atual.id,nome:atual.nome,matricula:atual.matricula,geradoEm:new Date().toISOString(),registros:db.registros.filter(r=>r.usuarioId===atual.id&&!r.exemplo)};
  try{
-  const r=await fetch(nuvemUrl(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({acao:'enviar',pacote})});
+  const r=await fetch(nuvemUrl(),{method:'POST',headers:{'Content-Type':'application/json','x-chave':chave},body:JSON.stringify({acao:'enviar',pacote})});
+  if(r.status===401){localStorage.removeItem(CHAVE_KEY);throw new Error('Senha de sincronização incorreta.');}
   const j=await r.json();
   if(!r.ok||!j.ok) throw new Error(j.erro||'falha');
   localStorage.setItem(CONF_KEY,JSON.stringify({...(nuvemConf()||{}),ultimoEnvio:new Date().toISOString()}));
@@ -586,17 +601,24 @@ async function enviarNuvem(silencioso){
   if(!silencioso) msg('Registros enviados ao organizador.','ok');
  }catch(e){
   estadoNuvem('Não foi possível enviar agora. Tente de novo ou use o arquivo de reserva.');
-  if(!silencioso) msg('Envio não concluído. Tente de novo.','erro');
+  if(!silencioso) msg(e.message==='Senha de sincronização incorreta.'?e.message:'Envio não concluído. Tente de novo.','erro');
  }
 }
 async function puxarNuvem(manual){
  if(!atual||atual.perfil!=='organizador') return;
+ const chave=chaveNuvem(!!manual);
+ if(!chave){
+  if(manual) estadoNuvem('Informe a senha de sincronização para atualizar a equipe.');
+  return;
+ }
  try{
-  const r=await fetch(nuvemUrl()+'?acao=receber',{method:'GET'});
-  const j=await r.json();
-  if(!r.ok||!j.ok) throw new Error(j.erro||'falha');
+  const r=await fetch(nuvemUrl(),{method:'GET',headers:{'x-chave':chave}});
+  if(r.status===401){localStorage.removeItem(CHAVE_KEY);throw new Error('Senha de sincronização incorreta.');}
+  const lista=await r.json();
+  if(!r.ok) throw new Error(lista.erro||'falha');
+  const pacotes=(Array.isArray(lista)?lista:[]).map(x=>(x&&x.pacote)?x.pacote:x);
   let novos=0;
-  (j.pacotes||[]).forEach(p=>{
+  pacotes.forEach(p=>{
    if(!p||p.tipo!=='envio-ponto'||!db.usuarios.some(u=>u.id===p.de)) return;
    (p.registros||[]).forEach(r=>{
     if(!r||!r.id||r.usuarioId!==p.de||!r.data||!r.hora||!r.tipo) return;
@@ -613,7 +635,7 @@ async function puxarNuvem(manual){
   if(manual||novos) {msg(novos?`${novos} registro(s) recebido(s) da equipe.`:'Nenhum registro novo da equipe.','ok');renderAba();}
  }catch(e){
   estadoNuvem('Não foi possível buscar os registros da equipe agora.');
-  if(manual) msg('Não foi possível atualizar agora.','erro');
+  if(manual) msg(e.message==='Senha de sincronização incorreta.'?e.message:'Não foi possível atualizar agora.','erro');
  }
 }
 
