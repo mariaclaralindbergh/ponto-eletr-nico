@@ -150,7 +150,7 @@ function render(){
 function backupView(){
  return `<section class="card"><h2>Backup e sincronização</h2><div class="actions">
  <button class="secondary" onclick="exportData()">Exportar dados</button><button class="secondary" onclick="$('importFile').click()">Importar dados</button>
- ${isManager()?'<button class="secondary" onclick="pullCloud()">Atualizar equipe agora</button><button class="secondary" onclick="sendUsers()">Enviar cadastro à nuvem</button>':'<button class="secondary" onclick="syncUsers()">Atualizar cadastro</button><button onclick="sendMyRecords()">Enviar meus registros agora</button>'}
+ ${isManager()?'<button class="secondary" onclick="pullCloud()">Atualizar equipe agora</button><button class="secondary" onclick="sendUsers()">Enviar cadastro à nuvem</button><button onclick="sendAllRecords()">Enviar registros à nuvem</button>':'<button class="secondary" onclick="syncUsers()">Atualizar cadastro</button><button onclick="sendMyRecords()">Enviar meus registros agora</button>'}
  <input id="importFile" class="hidden" type="file" accept=".json,application/json" onchange="importData(this)"></div><p id="cloudStatus" class="hint"></p><p class="foot">Dados salvos neste navegador. Use Exportar para guardar uma cópia ou levar para outro aparelho.</p></section>`
 }
 function pointView(){
@@ -278,7 +278,24 @@ function printReport(){
 function sendUsers(){const usuarios=db.usuarios.map(({id,nome,matricula,senha,perfil,jornada,escala})=>({id,nome,matricula,senha,perfil,jornada,escala}));postCloud({acao:'cadastro',usuarios})}
 async function pullCloud(){
  if(!isManager()||!getKey())return;
- try{const j=await cloudGet('receber');let added=0;(j.pacotes||[]).forEach(p=>(p.registros||[]).forEach(r=>{if(r?.id&&db.usuarios.some(u=>u.id===r.usuarioId)&&!db.registros.some(x=>x.id===r.id)){db.registros.push(r);added++}}));saveDB();$('cloudStatus').textContent=`Atualização concluída: ${added} registro(s) novo(s).`;render()}catch{$('cloudStatus').textContent='Não foi possível atualizar a equipe. Confira a chave e a conexão.'}
+ try{await syncUsers();const j=await cloudGet('receber');let added=0;(j.pacotes||[]).forEach(p=>(p.registros||[]).forEach(r=>{if(r?.id&&db.usuarios.some(u=>u.id===r.usuarioId)&&!db.registros.some(x=>x.id===r.id)){db.registros.push(r);added++}}));saveDB();$('cloudStatus').textContent=`Atualização concluída: ${added} registro(s) novo(s).`;render()}catch{$('cloudStatus').textContent='Não foi possível atualizar a equipe. Confira a chave e a conexão.'}
+}
+async function sendAllRecords(){
+ if(!isManager())return;
+ const say=t=>{const s=$('cloudStatus');if(s)s.textContent=t;showMsg(t,/Não|Falt/.test(t)?'error':undefined)};
+ if(!getKey())return say('Não há chave de sincronização vinculada neste aparelho.');
+ const post=async body=>{const r=await fetch(cloudUrl(),{method:'POST',headers:{'Content-Type':'application/json','x-chave':getKey()},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok||j.ok===false)throw Error(j.erro||r.status)};
+ try{
+  await post({acao:'cadastro',usuarios:db.usuarios});
+  const before=await cloudGet('receber');(before.pacotes||[]).forEach(p=>(p.registros||[]).forEach(r=>{if(r?.id&&!db.registros.some(x=>x.id===r.id))db.registros.push(r)}));saveDB();
+  const sent=[];
+  for(const u of db.usuarios.filter(u=>u.perfil==='funcionario')){
+   const registros=db.registros.filter(r=>r.usuarioId===u.id);if(!registros.length)continue;
+   await post({acao:'enviar',pacote:{tipo:'envio-ponto',de:u.id,nome:u.nome,matricula:u.matricula,geradoEm:new Date().toISOString(),registros}});sent.push(...registros)
+  }
+  const after=await cloudGet('receber'),ids=new Set((after.pacotes||[]).flatMap(p=>(p.registros||[]).map(r=>r.id))),lost=sent.filter(r=>!ids.has(r.id)).length;
+  render();say(lost?`Faltam ${lost} de ${sent.length} registros na nuvem. Tente novamente.`:`${sent.length} registros confirmados na nuvem.`)
+ }catch(e){say('Não foi possível enviar. Confira a chave e a conexão. '+e.message)}
 }
 function sendMyRecords(silent=false){
  if(!current||isManager())return;
