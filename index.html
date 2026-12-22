@@ -443,16 +443,31 @@ function renderLoja(){
  <div class="acoes" style="justify-content:center;margin-top:12px"><button class="sec" onclick="imprimirQR()">Imprimir QR Code</button><button class="perigo" onclick="novoCodigoLoja()">Gerar novo código</button></div>
  <p class="dica" style="text-align:center">Gerar um novo código invalida o QR Code já impresso.</p></div>`;
 }
-function desenharQR(){
+function carregarQRCode(){
+ if(window.QRCode) return Promise.resolve();
+ return new Promise((ok,nok)=>{const s=document.createElement('script');s.src='https://unpkg.com/qrcode@1.5.3/build/qrcode.min.js';s.onload=ok;s.onerror=()=>nok(new Error('qr'));document.head.appendChild(s);});
+}
+function usarQRImagem(c,cod){
+ const img=document.createElement('img');
+ img.id='qr-canvas';img.width=240;img.height=240;img.alt='QR Code da loja';
+ img.src='https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data='+encodeURIComponent(cod);
+ c.replaceWith(img);
+}
+async function desenharQR(){
  const c=$('qr-canvas'); if(!c) return;
- if(typeof QRCode==='undefined'){c.outerHTML='<p class="dica" style="text-align:center">Não foi possível gerar a imagem do QR Code agora. Use o código escrito abaixo.</p>';return;}
- QRCode.toCanvas(c,codigoLoja(),{width:240,margin:2},err=>{if(err)msg('Não foi possível desenhar o QR Code.','erro');});
+ const cod=codigoLoja();
+ try{await carregarQRCode();}catch(e){}
+ if(window.QRCode&&c.tagName==='CANVAS'){
+  QRCode.toCanvas(c,cod,{width:240,margin:2},err=>{if(err)usarQRImagem(c,cod);});
+  return;
+ }
+ usarQRImagem(c,cod);
 }
 function imprimirQR(){
  const c=$('qr-canvas'); if(!c) return;
  const w=window.open('','_blank');
  if(!w) return msg('Permita pop-ups para imprimir.','erro');
- w.document.write(`<html><body style="font-family:sans-serif;text-align:center"><h2>Bata seu ponto aqui</h2><img src="${c.toDataURL()}" style="width:300px;height:300px"><p>${esc(codigoLoja())}</p><script>window.onload=()=>print()<\/script></body></html>`);
+ w.document.write(`<html><body style="font-family:sans-serif;text-align:center"><h2>Bata seu ponto aqui</h2><img src="${c.tagName==='IMG'?c.src:c.toDataURL()}" style="width:300px;height:300px"><p>${esc(codigoLoja())}</p><script>window.onload=()=>print()<\/script></body></html>`);
  w.document.close();
 }
 function novoCodigoLoja(){
