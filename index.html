@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Registro de Ponto</title>
-<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f1f5f9;color:#0f172a;font-size:15px}
@@ -453,7 +453,12 @@ function baterPontoValidado(){
 
 let stream=null,timer=null;
 function codigoNovo(){return 'LOJA-'+Math.random().toString(36).slice(2,10).toUpperCase();}
-function codigoLoja(){if(!db.qr){db.qr=codigoNovo();salvar();}return db.qr;}
+function codigoLoja(){
+ const ch=obterChave().trim();
+ if(!ch){if(!db.qr){db.qr=codigoNovo();salvar();}return db.qr;}
+ const fnv=(s,seed)=>{let h=seed;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return (h>>>0).toString(36).toUpperCase().padStart(7,'0');};
+ return 'LOJA-'+fnv('loja|'+ch,2166136261)+fnv(ch+'|qr',5381).slice(0,2);
+}
 function pararCamera(){clearInterval(timer);timer=null;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}}
 function abrirScanner(){
  pararCamera();
@@ -525,8 +530,8 @@ function validarCodigo(valor){
 function renderLoja(){
  return `<div class="card"><h2>QR Code da loja</h2>
  <p class="dica">Imprima este QR Code e deixe-o na loja. O funcionário só consegue bater o ponto escaneando-o.</p>
- <div style="text-align:center;margin:14px 0"><canvas id="qr-canvas"></canvas></div>
- <p class="dica" style="text-align:center">Código: <b>${esc(codigoLoja())}</b></p>
+ ${obterChave()?'<div style="text-align:center;margin:14px 0"><canvas id="qr-canvas"></canvas></div>':'<p class="dica" style="text-align:center">Vincule a chave de sincronização neste aparelho para gerar o QR Code da loja.</p>'}
+ ${obterChave()?'<p class="dica" style="text-align:center">Código: <b>'+esc(codigoLoja())+'</b></p>':''}
  <div class="acoes" style="justify-content:center;margin-top:12px"><button class="sec" onclick="imprimirQR()">Imprimir QR Code</button><button class="perigo" onclick="novoCodigoLoja()">Gerar novo código</button></div>
  <p class="dica" style="text-align:center">Gerar um novo código invalida o QR Code já impresso.</p></div>`;
 }
@@ -550,6 +555,7 @@ function usarQRImagem(c,cod){
 }
 function desenharQR(){
  const c=$('qr-canvas'); if(!c) return;
+ if(!obterChave()) return;
  const m=qrMatriz(codigoLoja());
  if(!m){c.outerHTML='<p class="dica" style="text-align:center">Não foi possível montar o QR Code. Use o código escrito abaixo.</p>';return;}
  const e=8,q=4,n=m.length+2*q;
@@ -638,7 +644,7 @@ function imprimirQR(){
  w.document.write(`<html><body style="font-family:sans-serif;text-align:center"><h2>Bata seu ponto aqui</h2><img src="${c.tagName==='IMG'?c.src:c.toDataURL()}" style="width:300px;height:300px"><p>${esc(codigoLoja())}</p><script>window.onload=()=>print()<\/script></body></html>`);
  w.document.close();
 }
-function novoCodigoLoja(){
+function novoCodigoLoja(){ if(obterChave()) return msg('Com a chave de sincronização, o código é igual em todos os aparelhos e não muda.','erro');
  if(!confirm('Gerar um novo código? O QR Code já impresso deixará de funcionar.')) return;
  db.qr=codigoNovo();salvar();msg('Novo QR Code gerado. Imprima de novo.','ok');renderAba();
 }
