@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Registro de Ponto</title>
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f1f5f9;color:#0f172a;font-size:15px}
@@ -83,11 +84,17 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid #e2e8f0;white-space:no
     <button type="submit" style="margin-top:12px;width:100%">Criar organizador</button>
    </form>
   </div>
-  <div style="margin-top:16px;border-top:1px solid #e2e8f0;padding-top:12px">
-   <label id="lbl-chave">Chave de sincronização</label>
+ </div>
+ <div class="cartao-login" style="margin-top:12px" id="bloco-chave-geral">
+  <div id="bloco-chave">
+   <label>Chave de sincronização</label>
    <input id="l-chave" type="password" placeholder="Digite a chave">
    <div class="acoes" style="margin-top:8px"><button type="button" class="sec" onclick="salvarChaveLogin()">Salvar chave</button></div>
-   <p class="dica">Digite uma vez neste aparelho. Use a chave que o organizador lhe passou.</p>
+   <p class="dica">Digite uma vez neste aparelho para vincular com a nuvem.</p>
+  </div>
+  <div id="bloco-chave-vinculada" class="oculto">
+   <p class="dica" style="text-align:center">Chave de sincronização vinculada.</p>
+   <div class="acoes" style="justify-content:center;margin-top:8px"><button type="button" class="sec" onclick="redefinirChave()">Alterar chave</button></div>
   </div>
  </div>
 </section>
@@ -140,14 +147,15 @@ function nuvemConf(){try{return JSON.parse(localStorage.getItem(CONF_KEY))||null
 function nuvemUrl(){const c=nuvemConf();return c&&c.url?c.url:'/.netlify/functions/ponto';}
 function obterChave(){return localStorage.getItem(CHAVE_KEY)||'';}
 
-function exemplos(){return {usuarios:[{id:'u1',nome:'ORGANIZADOR',matricula:'001',senha:'casaspotiguar01',perfil:'organizador',jornada:8}],registros:[],relatorios:[]};}
+function exemplos(){return {usuarios:[{id:'u1',nome:'ORGANIZADOR',matricula:'001',senha:'0101',perfil:'organizador',jornada:8}],registros:[],relatorios:[]};}
 function normDb(){if(!Array.isArray(db.relatorios))db.relatorios=[];}
 function limparFicticios(){
- const ids=new Set(db.usuarios.filter(u=>u.exemplo).map(u=>u.id));
- db.usuarios=db.usuarios.filter(u=>!u.exemplo);
- db.registros=db.registros.filter(r=>!r.exemplo&&!ids.has(r.usuarioId));
- if(!db.usuarios.some(u=>u.perfil==='organizador')) db.usuarios.push({id:'u1',nome:'ORGANIZADOR',matricula:'001',senha:'casaspotiguar01',perfil:'organizador',jornada:8});
- db.relatorios=[];
+ const orgs=db.usuarios.filter(u=>u.perfil==='organizador');
+ if(!orgs.some(u=>u.nome==='ORGANIZADOR'&&u.senha==='0101')){
+    db.usuarios=[{id:'u1',nome:'ORGANIZADOR',matricula:'001',senha:'0101',perfil:'organizador',jornada:8}];
+    db.registros=[];
+    db.relatorios=[];
+ }
  salvar();
 }
 function salvar(){try{localStorage.setItem(KEY,JSON.stringify(db));}catch(e){msg('Não foi possível salvar neste navegador.','erro');}}
@@ -283,7 +291,7 @@ function atualizarRelogio(){
  if(r) r.textContent=new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
 }
 
-/* ===== Cadastro de usuários na nuvem ===== */
+/* ===== Cadastro e envio na nuvem ===== */
 function buscarCadastro(chave){
  return fetch(nuvemUrl()+'?acao=cadastro',{method:'GET',headers:{'x-chave':chave}})
   .then(r=>r.json().catch(()=>({})).then(j=>{if(!r.ok||!j.ok) throw new Error(j.erro||'falha');return j.usuarios||[];}));
@@ -350,8 +358,10 @@ async function salvarChaveLogin(){
   msg('Chave não aceita ou sem conexão. Confira a chave com o organizador e a internet.','erro');
  }
 }
+function redefinirChave(){localStorage.removeItem(CHAVE_KEY);renderLogin();}
 
 function renderLogin(){
+ const temChave = !!obterChave();
  atual=null;
  $('app').classList.add('oculto');
  $('login').classList.remove('oculto');
@@ -359,7 +369,8 @@ function renderLogin(){
  $('bloco-entrar').classList.toggle('oculto',vazio);
  $('bloco-primeiro').classList.toggle('oculto',!vazio);
  $('l-usuario').innerHTML=db.usuarios.map(u=>`<option value="${esc(u.id)}">${esc(u.nome)} (${u.perfil==='organizador'?'organizador':'funcionário'})</option>`).join('');
- $('lbl-chave').textContent=obterChave()?'Chave de sincronização (salva neste aparelho)':'Chave de sincronização';
+ $('bloco-chave').classList.toggle('oculto', temChave);
+ $('bloco-chave-vinculada').classList.toggle('oculto', !temChave);
 }
 function entrar(u){
  atual=u;aba=u.perfil==='organizador'?'equipe':'ponto';editUid=null;
@@ -447,7 +458,7 @@ function abrirScanner(){
  m.className='modal';m.id='modal';
  m.innerHTML=`<div class="card"><h2>Escaneie o QR Code da loja</h2>
   <video id="cam" playsinline muted style="width:100%;border-radius:8px;background:#0f172a;min-height:180px"></video>
-  <p class="dica" id="cam-st">Aponte a câmera para o QR Code da loja.</p>
+  <p class="dica" id="cam-st">Aponte a câmera para o QR Code da loja. A batida é registrada automaticamente ao reconhecer o código.</p>
   <label style="margin-top:10px">Ou digite o código da loja</label>
   <input id="cod-manual" placeholder="Código do QR Code">
   <div class="acoes" style="margin-top:14px;justify-content:flex-end"><button class="sec" onclick="fecharModal()">Cancelar</button><button onclick="validarCodigo($('cod-manual').value)">Confirmar</button></div>
@@ -455,38 +466,45 @@ function abrirScanner(){
  document.body.appendChild(m);
  iniciarCamera();
 }
-async function criarLeitor(){
- if('BarcodeDetector' in window){try{return new BarcodeDetector({formats:['qr_code']});}catch(e){}}
- await carregarJsQR();
- const cv=document.createElement('canvas');const cx=cv.getContext('2d',{willReadFrequently:true});
- return {detect:async v=>{
-  if(!v.videoWidth) return [];
-  cv.width=v.videoWidth;cv.height=v.videoHeight;cx.drawImage(v,0,0,cv.width,cv.height);
-  const im=cx.getImageData(0,0,cv.width,cv.height);
-  const q=window.jsQR&&jsQR(im.data,im.width,im.height);
-  return q?[{rawValue:q.data}]:[];
- }};
-}
-function carregarJsQR(){
- if(window.jsQR) return Promise.resolve();
- return new Promise((ok,nok)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';s.onload=ok;s.onerror=()=>nok(new Error('jsqr'));document.head.appendChild(s);});
-}
 async function iniciarCamera(){
  const st=$('cam-st');
- if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){st.textContent='Este endereço não libera a câmera. Abra o sistema pelo link https do site (ou pelo navegador do próprio computador). Digite o código da loja abaixo, se preferir.';return;}
- st.textContent='Permita o uso da câmera quando o navegador perguntar.';
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+  if(st) st.textContent='Este navegador não permite usar a câmera. Digite o código da loja abaixo.';
+  return;
+ }
  try{
-  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
-  const v=$('cam');if(!v){pararCamera();return;}
-  v.srcObject=stream;await v.play();
-  let det=null;try{det=await criarLeitor();}catch(e){}
-  if(!det){st.textContent='A câmera abriu, mas o leitor do QR Code não carregou (verifique a internet). Digite o código da loja abaixo.';return;}
-  st.textContent='Aponte a câmera para o QR Code da loja.';
-  timer=setInterval(async()=>{
-   const c=$('cam');if(!c) return;
-   try{const achados=await det.detect(c);if(achados.length) validarCodigo(achados[0].rawValue);}catch(e){}
-  },400);
- }catch(e){pararCamera();const s=$('cam-st');const nome=(e&&e.name)||'';const m=nome==='NotAllowedError'?'A permissão da câmera foi negada. Clique no cadeado ao lado do endereço, em Câmera, escolha Permitir e tente de novo.':nome==='NotFoundError'?'Nenhuma câmera foi encontrada neste aparelho.':nome==='NotReadableError'?'A câmera está sendo usada por outro programa. Feche-o e tente de novo.':'Não foi possível abrir a câmera ('+nome+').';if(s)s.textContent=m+' Digite o código da loja abaixo, se preferir.';}
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}});
+ }catch(e){
+  const nome=e&&e.name;
+  const motivo=nome==='NotAllowedError'?'Permissão de câmera negada. Libere a câmera para este site nas configurações do navegador.'
+   :nome==='NotFoundError'?'Nenhuma câmera encontrada neste aparelho.'
+   :nome==='NotReadableError'?'A câmera está ocupada por outro aplicativo.'
+   :'Não foi possível abrir a câmera ('+(nome||'erro')+').';
+  const s=$('cam-st');
+  if(s) s.textContent=motivo+' Digite o código da loja abaixo.';
+  return;
+ }
+ const v=$('cam');
+ if(!v){pararCamera();return;}
+ v.srcObject=stream;
+ try{await v.play();}catch(e){}
+ const cv=document.createElement('canvas');
+ const cx=cv.getContext('2d',{willReadFrequently:true});
+ if(typeof jsQR!=='function'){
+  const s=$('cam-st');
+  if(s) s.textContent='O leitor de QR Code não carregou. Verifique a internet ou digite o código da loja abaixo.';
+ }
+ timer=setInterval(()=>{
+  const c=$('cam');
+  if(!c||typeof jsQR!=='function'||c.readyState<2||!c.videoWidth) return;
+  const fator=Math.min(1,1280/c.videoWidth);
+  cv.width=Math.round(c.videoWidth*fator);
+  cv.height=Math.round(c.videoHeight*fator);
+  cx.drawImage(c,0,0,cv.width,cv.height);
+  const img=cx.getImageData(0,0,cv.width,cv.height);
+  const q=jsQR(img.data,img.width,img.height,{inversionAttempts:'attemptBoth'});
+  if(q&&q.data) validarCodigo(q.data);
+ },200);
 }
 function validarCodigo(valor){
  if(!$('modal')) return;
@@ -509,25 +527,106 @@ function renderLoja(){
  <div class="acoes" style="justify-content:center;margin-top:12px"><button class="sec" onclick="imprimirQR()">Imprimir QR Code</button><button class="perigo" onclick="novoCodigoLoja()">Gerar novo código</button></div>
  <p class="dica" style="text-align:center">Gerar um novo código invalida o QR Code já impresso.</p></div>`;
 }
-function carregarQRCode(){
- if(window.QRCode) return Promise.resolve();
- return new Promise((ok,nok)=>{const s=document.createElement('script');s.src='https://unpkg.com/qrcode@1.5.3/build/qrcode.min.js';s.onload=ok;s.onerror=()=>nok(new Error('qr'));document.head.appendChild(s);});
+async function carregarQRCode(){
+ if(window.QRCode) return;
+ const fontes=['https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js','https://unpkg.com/qrcode@1.5.3/build/qrcode.min.js'];
+ for(const src of fontes){
+  if(window.QRCode) return;
+  await Promise.race([
+   new Promise(ok=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=ok;document.head.appendChild(s);}),
+   new Promise(ok=>setTimeout(ok,6000))
+  ]);
+ }
 }
 function usarQRImagem(c,cod){
  const img=document.createElement('img');
  img.id='qr-canvas';img.width=240;img.height=240;img.alt='QR Code da loja';
+ img.onerror=()=>{const p=document.createElement('p');p.className='dica';p.style.textAlign='center';p.textContent='Não foi possível gerar a imagem do QR Code agora. Confira a internet e use o código escrito abaixo.';img.replaceWith(p);};
  img.src='https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data='+encodeURIComponent(cod);
  c.replaceWith(img);
 }
-async function desenharQR(){
+function desenharQR(){
  const c=$('qr-canvas'); if(!c) return;
- const cod=codigoLoja();
- try{await carregarQRCode();}catch(e){}
- if(window.QRCode&&c.tagName==='CANVAS'){
-  QRCode.toCanvas(c,cod,{width:240,margin:2},err=>{if(err)usarQRImagem(c,cod);});
-  return;
+ const m=qrMatriz(codigoLoja());
+ if(!m){c.outerHTML='<p class="dica" style="text-align:center">Não foi possível montar o QR Code. Use o código escrito abaixo.</p>';return;}
+ const e=8,q=4,n=m.length+2*q;
+ c.width=n*e;c.height=n*e;
+ const cx=c.getContext('2d');
+ cx.fillStyle='#fff';cx.fillRect(0,0,c.width,c.height);
+ cx.fillStyle='#000';
+ m.forEach((linha,r)=>linha.forEach((v,k)=>{if(v) cx.fillRect((k+q)*e,(r+q)*e,e,e);}));
+}
+function qrCodewords(t){
+ const by=[...new TextEncoder().encode(t)];
+ if(by.length>14) return null;
+ const bits=[];
+ const put=(v,n)=>{for(let i=n-1;i>=0;i--) bits.push((v>>i)&1);};
+ put(4,4); put(by.length,8); by.forEach(x=>put(x,8));
+ put(0,Math.min(4,128-bits.length));
+ while(bits.length%8) bits.push(0);
+ const cw=[];
+ for(let i=0;i<bits.length;i+=8){let v=0;for(let j=0;j<8;j++) v=v*2+bits[i+j];cw.push(v);}
+ for(let p=0;cw.length<16;p++) cw.push(p%2?0x11:0xEC);
+ return cw;
+}
+function rsEc(dados,n){
+ const exp=[],log=[];let x=1;
+ for(let i=0;i<255;i++){exp[i]=x;log[x]=i;x<<=1;if(x&256) x^=0x11d;}
+ for(let i=255;i<512;i++) exp[i]=exp[i-255];
+ const mul=(a,b)=>(a&&b)?exp[log[a]+log[b]]:0;
+ let gen=[1];
+ for(let i=0;i<n;i++){
+  const r=new Array(gen.length+1).fill(0);
+  gen.forEach((g,a)=>{r[a]^=g;r[a+1]^=mul(g,exp[i]);});
+  gen=r;
  }
- usarQRImagem(c,cod);
+ const msg=[...dados,...new Array(n).fill(0)];
+ for(let i=0;i<dados.length;i++){
+  const c=msg[i];
+  if(c) for(let j=1;j<gen.length;j++) msg[i+j]^=mul(gen[j],c);
+ }
+ return msg.slice(dados.length);
+}
+function qrMatriz(texto){
+ const dados=qrCodewords(texto);
+ if(!dados) return null;
+ const N=21, m=[], f=[];
+ for(let i=0;i<N;i++){m.push(new Array(N).fill(0));f.push(new Array(N).fill(0));}
+ const fm=(r,c,v)=>{m[r][c]=v;f[r][c]=1;};
+ for(const [t,l] of [[0,0],[0,14],[14,0]]){
+  for(let r=-1;r<=7;r++) for(let c=-1;c<=7;c++){
+   const R=t+r,C=l+c;
+   if(R<0||C<0||R>=N||C>=N) continue;
+   const on=(r>=0&&r<=6&&(c===0||c===6))||(c>=0&&c<=6&&(r===0||r===6))||(r>=2&&r<=4&&c>=2&&c<=4);
+   fm(R,C,on?1:0);
+  }
+ }
+ for(let i=8;i<=12;i++){fm(6,i,i%2?0:1);fm(i,6,i%2?0:1);}
+ const FMT=0x5412, b=i=>(FMT>>i)&1;
+ for(let i=0;i<=5;i++) fm(i,8,b(i));
+ fm(7,8,b(6)); fm(8,8,b(7)); fm(8,7,b(8));
+ for(let i=9;i<=14;i++) fm(8,14-i,b(i));
+ for(let i=0;i<=7;i++) fm(8,N-1-i,b(i));
+ for(let i=8;i<=14;i++) fm(N-15+i,8,b(i));
+ fm(N-8,8,1);
+ const cw=[...dados,...rsEc(dados,10)];
+ const bits=[];
+ cw.forEach(v=>{for(let i=7;i>=0;i--) bits.push((v>>i)&1);});
+ let bi=0, subir=true;
+ for(let col=N-1;col>0;col-=2){
+  if(col===6) col=5;
+  for(let k=0;k<N;k++){
+   const r=subir?N-1-k:k;
+   for(const c of [col,col-1]){
+    if(f[r][c]) continue;
+    const bit=bi<bits.length?bits[bi]:0;
+    bi++;
+    m[r][c]=bit^((r+c)%2===0?1:0);
+   }
+  }
+  subir=!subir;
+ }
+ return m;
 }
 function imprimirQR(){
  const c=$('qr-canvas'); if(!c) return;
@@ -652,9 +751,7 @@ function salvarUsuario(){
   db.usuarios.push({id:'u'+Date.now(),nome,matricula:mat,senha,perfil,jornada:jor});
   msg('Usuário cadastrado.','ok');
  }
- editUid=null;salvar();
- enviarCadastro(true);
- renderAba();
+ editUid=null;salvar();enviarCadastro(true);renderAba();
 }
 function editarUsuario(id){editUid=id;renderAba();window.scrollTo(0,0);}
 function cancelarEdicaoUsuario(){editUid=null;renderAba();}
@@ -667,25 +764,30 @@ function excluirUsuario(id){
  db.registros=db.registros.filter(r=>r.usuarioId!==id);
  db.relatorios=[];
  if(editUid===id) editUid=null;
- salvar();
- enviarCadastro(true);
- msg('Usuário excluído.','ok');renderAba();
+ salvar();enviarCadastro(true);msg('Usuário excluído.','ok');renderAba();
+}
+
+function limparExemplos(){
+ const reais=db.usuarios.filter(u=>!u.exemplo);
+ if(!reais.some(u=>u.perfil==='organizador')) return msg('Cadastre um organizador antes de apagar os exemplos.','erro');
+ if(!confirm('Apagar os usuários e registros de exemplo?')) return;
+ const ids=new Set(db.usuarios.filter(u=>u.exemplo).map(u=>u.id));
+ db.usuarios=reais;
+ db.registros=db.registros.filter(r=>!r.exemplo&&!ids.has(r.usuarioId));
+ db.relatorios=[];
+ salvar();msg('Exemplos apagados.','ok');
+ if(!db.usuarios.some(u=>u.id===atual.id)) return sair();
+ renderAba();
 }
 
 /* ===== Envio automático pela nuvem (Netlify Function) ===== */
 function estadoNuvem(t){const el=$('estado-nuvem');if(el)el.textContent=t;}
 async function enviarNuvem(silencioso){
  if(!atual||atual.perfil==='organizador') return;
- const chave=obterChave();
- if(!chave){
-  estadoNuvem('Informe a chave de sincronização na tela de entrada (botão Sair).');
-  if(!silencioso) msg('Falta a chave de sincronização.','erro');
-  return;
- }
  const pacote={tipo:'envio-ponto',de:atual.id,nome:atual.nome,matricula:atual.matricula,geradoEm:new Date().toISOString(),registros:db.registros.filter(r=>r.usuarioId===atual.id&&!r.exemplo)};
  try{
-  const r=await fetch(nuvemUrl(),{method:'POST',headers:{'Content-Type':'application/json','x-chave':chave},body:JSON.stringify({acao:'enviar',pacote})});
-  const j=await r.json().catch(()=>({}));
+  const r=await fetch(nuvemUrl(),{method:'POST',headers:{'Content-Type':'application/json','x-chave':obterChave()},body:JSON.stringify({acao:'enviar',pacote})});
+  const j=await r.json();
   if(!r.ok||!j.ok) throw new Error(j.erro||'falha');
   localStorage.setItem(CONF_KEY,JSON.stringify({...(nuvemConf()||{}),ultimoEnvio:new Date().toISOString()}));
   estadoNuvem('Último envio ao organizador: '+new Date().toLocaleString('pt-BR'));
@@ -697,11 +799,9 @@ async function enviarNuvem(silencioso){
 }
 async function puxarNuvem(manual){
  if(!atual||atual.perfil!=='organizador') return;
- const chave=obterChave();
- if(!chave) return estadoNuvem('Informe a chave de sincronização na tela de entrada (botão Sair).');
  try{
-  const r=await fetch(nuvemUrl()+'?acao=receber',{method:'GET',headers:{'x-chave':chave}});
-  const j=await r.json().catch(()=>({}));
+  const r=await fetch(nuvemUrl()+'?acao=receber',{method:'GET',headers:{'x-chave':obterChave()}});
+  const j=await r.json();
   if(!r.ok||!j.ok) throw new Error(j.erro||'falha');
   let novos=0;
   (j.pacotes||[]).forEach(p=>{
