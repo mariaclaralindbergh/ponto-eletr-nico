@@ -1,6 +1,6 @@
 import { getStore } from "@netlify/blobs";
 
-export const config = { schedule: "55 2 * * *" };
+export const config = { schedule: "0 21 * * *" };
 
 const cabecalhos = {
   "Content-Type": "application/json; charset=utf-8",
