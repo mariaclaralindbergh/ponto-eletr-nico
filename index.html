@@ -164,7 +164,7 @@ function teamView(){
  const users=db.usuarios.filter(u=>u.perfil==='funcionario'&&(uid==='todos'||u.id===uid));
  const summaries=users.map(u=>{const rs=db.registros.filter(r=>r.usuarioId===u.id&&r.data.startsWith(month)).sort(sortRegs);let mins=0;const ds={};rs.forEach(r=>(ds[r.data]??=[]).push(r));Object.values(ds).forEach(a=>{for(let i=0;i+1<a.length;i+=2)mins+=minOf(a[i+1].hora)-minOf(a[i].hora)});return `<tr><td>${esc(u.nome)}</td><td>${Object.keys(ds).length}</td><td>${fmtTime(mins)}</td><td>${fmtTime(expectedMonth(u,month))}</td></tr>`}).join('');
  const regs=db.registros.filter(r=>r.data.startsWith(month)&&(uid==='todos'||r.usuarioId===uid)).sort((a,b)=>a.usuarioId.localeCompare(b.usuarioId)||sortRegs(a,b));
- return `<section class="card"><h2>Equipe</h2><div class="row"><div><label>Mês</label><input id="teamMonth" type="month" value="${month}" onchange="render()"></div><div><label>Funcionário</label><select id="teamUser" onchange="render()"><option value="todos">Todos</option>${db.usuarios.filter(u=>u.perfil==='funcionario').map(u=>`<option value="${esc(u.id)}" ${uid===u.id?'selected':''}>${esc(u.nome)}</option>`).join('')}</select></div><div><label>&nbsp;</label><button onclick="openReport()">Gerar relatório por período</button></div></div></section>
+ return `<section class="card"><h2>Equipe</h2><div class="row"><div><label>Mês</label><input id="teamMonth" type="month" value="${month}" onchange="render()"></div><div><label>Funcionário</label><select id="teamUser" onchange="render()"><option value="todos">Todos</option>${db.usuarios.filter(u=>u.perfil==='funcionario').map(u=>`<option value="${esc(u.id)}" ${uid===u.id?'selected':''}>${esc(u.nome)}</option>`).join('')}</select></div><div><label>&nbsp;</label><div class="actions" style="margin-top:0"><button onclick="openReport()">Gerar relatório por período</button><button class="secondary" onclick="enviarRelatorioEmail()">Enviar relatório de hoje por e-mail</button></div></div></div></section>
  <section class="card"><h2>Resumo do período</h2><div class="scroll"><table><thead><tr><th>Funcionário</th><th>Dias com registro</th><th>Trabalhado</th><th>Previsto</th></tr></thead><tbody>${summaries||'<tr><td colspan="4">Nenhum funcionário cadastrado.</td></tr>'}</tbody></table></div></section>
  <section class="card"><h2>Registros</h2><div class="scroll"><table><thead><tr><th>Data</th><th>Funcionário</th><th>Hora</th><th>Tipo</th><th>Origem</th><th></th></tr></thead><tbody>${regs.map(r=>`<tr><td>${fmtDate(r.data)}</td><td>${esc(userName(r.usuarioId))}</td><td>${r.hora}</td><td>${TYPES[r.tipo]||r.tipo}</td><td>${r.origem==='organizador'?`<span class="tag adjust">Ajustado${r.motivo?': '+esc(r.motivo):''}</span>`:'App'}</td><td><button class="secondary" onclick="editRecord('${r.id}')">Editar</button> <button class="danger" onclick="deleteRecord('${r.id}')">Excluir</button></td></tr>`).join('')||'<tr><td colspan="6">Nenhum registro nesse filtro.</td></tr>'}</tbody></table></div></section>
  <section class="card"><h2>Adicionar ajuste de ponto</h2><div class="row"><div><label>Funcionário</label><select id="manualUser">${db.usuarios.filter(u=>u.perfil==='funcionario').map(u=>`<option value="${esc(u.id)}">${esc(u.nome)}</option>`).join('')}</select></div><div><label>Data</label><input id="manualDate" type="date" value="${today()}"></div><div><label>Hora</label><input id="manualTime" type="time" value="08:00"></div><div><label>Tipo</label><select id="manualType">${ORDER.map(t=>`<option value="${t}">${TYPES[t]}</option>`).join('')}</select></div><div><label>Motivo obrigatório</label><input id="manualReason" placeholder="Ex.: esqueceu de bater"></div></div><div class="actions"><button onclick="addManual()">Adicionar registro</button></div></section>`
@@ -278,6 +278,17 @@ function sendMyRecords(silent=false){
  const pacote={tipo:'envio-ponto',de:current.id,nome:current.nome,matricula:current.matricula,geradoEm:new Date().toISOString(),registros:db.registros.filter(r=>r.usuarioId===current.id)};
  if(getKey())postCloud({acao:'enviar',pacote});
  if(!silent)showMsg('Envio dos registros solicitado.')
+}
+async function enviarRelatorioEmail(){
+ const chave=getKey();
+ if(!chave)return showMsg('Vincule a chave de sincronização antes de enviar o relatório.','error');
+ showMsg('Enviando relatório de hoje por e-mail...');
+ try{
+  const r=await fetch(`/.netlify/functions/relatorio-diario?dia=${encodeURIComponent(today())}`,{headers:{'x-chave':chave}});
+  const j=await r.json();
+  if(!r.ok||!j.ok)throw Error(j.erro||'erro desconhecido');
+  showMsg(`Relatório enviado por e-mail. Registros do dia: ${j.registros}.`);
+ }catch(e){showMsg('Não foi possível enviar o relatório: '+(e.message||'erro'),'error')}
 }
 function downloadFile(name,content,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 function exportData(){downloadFile(`registro-ponto-${today()}.json`,JSON.stringify(db,null,2),'application/json')}
