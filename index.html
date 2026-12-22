@@ -209,7 +209,7 @@ function editRecord(id){
  const motivo=prompt('Motivo do ajuste:',r.motivo||'');if(motivo===null||!motivo.trim())return showMsg('Informe o motivo do ajuste.','error');
  Object.assign(r,{data,hora,motivo:motivo.trim(),origem:'organizador'});saveDB();render();showMsg('Registro atualizado.')
 }
-function deleteRecord(id){if(!confirm('Excluir este registro?'))return;db.registros=db.registros.filter(r=>r.id!==id);saveDB();render();showMsg('Registro excluído.')}
+function deleteRecord(id){if(!confirm('Excluir este registro?'))return;db.registros=db.registros.filter(r=>r.id!==id);db.excluidos=[...new Set([...(db.excluidos||[]),id])];saveDB();render();showMsg('Registro excluído.')}
 function storeCode(){
  const k=getKey();if(!k)return'VINCULE-A-CHAVE';
  let h=2166136261;for(const c of k){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}
@@ -278,7 +278,7 @@ function printReport(){
 function sendUsers(){const usuarios=db.usuarios.map(({id,nome,matricula,senha,perfil,jornada,escala})=>({id,nome,matricula,senha,perfil,jornada,escala}));postCloud({acao:'cadastro',usuarios})}
 async function pullCloud(){
  if(!isManager()||!getKey())return;
- try{await syncUsers();const j=await cloudGet('receber');let added=0;(j.pacotes||[]).forEach(p=>(p.registros||[]).forEach(r=>{if(r?.id&&db.usuarios.some(u=>u.id===r.usuarioId)&&!db.registros.some(x=>x.id===r.id)){db.registros.push(r);added++}}));saveDB();$('cloudStatus').textContent=`Atualização concluída: ${added} registro(s) novo(s).`;render()}catch{$('cloudStatus').textContent='Não foi possível atualizar a equipe. Confira a chave e a conexão.'}
+ try{await syncUsers();const j=await cloudGet('receber');let added=0;applyDeleted(j.pacotes);(j.pacotes||[]).forEach(p=>(p.registros||[]).forEach(r=>{if(r?.id&&!db.excluidos.includes(r.id)&&db.usuarios.some(u=>u.id===r.usuarioId)&&!db.registros.some(x=>x.id===r.id)){db.registros.push(r);added++}}));saveDB();$('cloudStatus').textContent=`Atualização concluída: ${added} registro(s) novo(s).`;render()}catch{$('cloudStatus').textContent='Não foi possível atualizar a equipe. Confira a chave e a conexão.'}
 }
 async function sendAllRecords(){
  if(!isManager())return;
@@ -287,15 +287,19 @@ async function sendAllRecords(){
  const post=async body=>{const r=await fetch(cloudUrl(),{method:'POST',headers:{'Content-Type':'application/json','x-chave':getKey()},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok||j.ok===false)throw Error(j.erro||r.status)};
  try{
   await post({acao:'cadastro',usuarios:db.usuarios});
-  const before=await cloudGet('receber');(before.pacotes||[]).forEach(p=>(p.registros||[]).forEach(r=>{if(r?.id&&!db.registros.some(x=>x.id===r.id))db.registros.push(r)}));saveDB();
+  const before=await cloudGet('receber');applyDeleted(before.pacotes);(before.pacotes||[]).forEach(p=>(p.registros||[]).forEach(r=>{if(r?.id&&!db.excluidos.includes(r.id)&&!db.registros.some(x=>x.id===r.id))db.registros.push(r)}));saveDB();
   const sent=[];
   for(const u of db.usuarios.filter(u=>u.perfil==='funcionario')){
-   const registros=db.registros.filter(r=>r.usuarioId===u.id);if(!registros.length)continue;
-   await post({acao:'enviar',pacote:{tipo:'envio-ponto',de:u.id,nome:u.nome,matricula:u.matricula,geradoEm:new Date().toISOString(),registros}});sent.push(...registros)
+   const registros=db.registros.filter(r=>r.usuarioId===u.id);if(!registros.length&&!db.excluidos.length)continue;
+   await post({acao:'enviar',pacote:{tipo:'envio-ponto',de:u.id,nome:u.nome,matricula:u.matricula,geradoEm:new Date().toISOString(),registros,excluidos:db.excluidos}});sent.push(...registros)
   }
   const after=await cloudGet('receber'),ids=new Set((after.pacotes||[]).flatMap(p=>(p.registros||[]).map(r=>r.id))),lost=sent.filter(r=>!ids.has(r.id)).length;
   render();say(lost?`Faltam ${lost} de ${sent.length} registros na nuvem. Tente novamente.`:`${sent.length} registros confirmados na nuvem.`)
  }catch(e){say('Não foi possível enviar. Confira a chave e a conexão. '+e.message)}
+}
+function applyDeleted(pacotes){
+ db.excluidos=[...new Set([...(db.excluidos||[]),...(pacotes||[]).flatMap(p=>p.excluidos||[])])];
+ db.registros=db.registros.filter(r=>!db.excluidos.includes(r.id));saveDB()
 }
 function sendMyRecords(silent=false){
  if(!current||isManager())return;
@@ -347,7 +351,7 @@ loadDB();renderLogin();setInterval(clockTick,1000);
    if(off.size)text+=`\nConfira a escala de: ${[...off].join(', ')}. Dias marcados como folga não aparecem no relatório.`;
    if(rest.length)text+=`\nAs folgas do arquivo serão aplicadas à escala de ${rest.length} funcionário(s).`;
    if(drop.size)text+=`\n${drop.size} batidas importadas antes em dias de folga serão removidas.`;
-   if((add.length||rest.length)&&confirm(text)){rest.forEach(([u,e])=>u.escala=e);db.registros=db.registros.filter(r=>!drop.has(r.id));sendUsers();db.registros.push(...add);saveDB();render();showMsg(`${add.length} batidas importadas e ${drop.size} removidas.`)}
+   if((add.length||rest.length)&&confirm(text)){rest.forEach(([u,e])=>u.escala=e);db.registros=db.registros.filter(r=>!drop.has(r.id));sendUsers();db.excluidos=(db.excluidos||[]).filter(x=>!add.some(r=>r.id===x));db.registros.push(...add);saveDB();render();showMsg(`${add.length} batidas importadas e ${drop.size} removidas.`)}
    else if(!add.length&&!rest.length)alert(text)
   }catch{showMsg('Não foi possível ler o arquivo.','error')}
   input.value=''
