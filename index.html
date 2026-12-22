@@ -132,7 +132,8 @@ function origemTag(r){return r.origem==='organizador'?`<span class="tag org">Aju
 function nuvemConf(){try{return JSON.parse(localStorage.getItem(CONF_KEY))||null;}catch(e){return null;}}
 function nuvemUrl(){const c=nuvemConf();return c&&c.url?c.url:'/.netlify/functions/ponto';}
 
-function exemplos(){
+function exemplos(){return {usuarios:[{id:'u1',nome:'ORGANIZADOR',matricula:'001',senha:'casaspotiguar01',perfil:'organizador',jornada:8}],registros:[],relatorios:[]};}
+function exemplosAntigos(){
  const m=mesAtual(), d1=m+'-01', d2=m+'-02';
  const r=(id,data,hora,tipo)=>({id,usuarioId:'u2',data,hora,tipo,origem:'app',exemplo:true});
  return {usuarios:[
@@ -145,11 +146,19 @@ function exemplos(){
  relatorios:[]};
 }
 function normDb(){if(!Array.isArray(db.relatorios))db.relatorios=[];}
+function limparFicticios(){
+ const ids=new Set(db.usuarios.filter(u=>u.exemplo).map(u=>u.id));
+ db.usuarios=db.usuarios.filter(u=>!u.exemplo);
+ db.registros=db.registros.filter(r=>!r.exemplo&&!ids.has(r.usuarioId));
+ if(!db.usuarios.some(u=>u.perfil==='organizador')) db.usuarios.push({id:'u1',nome:'ORGANIZADOR',matricula:'001',senha:'casaspotiguar01',perfil:'organizador',jornada:8});
+ db.relatorios=[];
+ salvar();
+}
 function salvar(){try{localStorage.setItem(KEY,JSON.stringify(db));}catch(e){msg('Não foi possível salvar neste navegador.','erro');}}
 function carregar(){
  try{
   const s=localStorage.getItem(KEY);
-  if(s){const j=JSON.parse(s);if(Array.isArray(j.usuarios)&&Array.isArray(j.registros)){db=j;normDb();return;}}
+  if(s){const j=JSON.parse(s);if(Array.isArray(j.usuarios)&&Array.isArray(j.registros)){db=j;normDb();limparFicticios();return;}}
  }catch(e){}
  db=exemplos();salvar();
 }
@@ -286,7 +295,7 @@ function renderLogin(){
  $('bloco-entrar').classList.toggle('oculto',vazio);
  $('bloco-primeiro').classList.toggle('oculto',!vazio);
  $('l-usuario').innerHTML=db.usuarios.map(u=>`<option value="${esc(u.id)}">${esc(u.nome)} (${u.perfil==='organizador'?'organizador':'funcionário'})</option>`).join('');
- $('dica-exemplo').textContent=db.usuarios.some(u=>u.exemplo)?'Exemplo: Ana Organizadora (senha 1234) ou Carlos Silva (senha 1111).':'';
+ $('dica-exemplo').textContent='';
 }
 function entrar(u){
  atual=u;aba=u.perfil==='organizador'?'equipe':'ponto';editUid=null;
