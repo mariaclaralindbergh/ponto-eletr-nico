@@ -72,17 +72,22 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid #e2e8f0;white-space:no
     <input id="l-senha" type="password" placeholder="Digite sua senha">
     <button type="submit" class="btn-entrar">Entrar</button>
    </form>
-   <p class="dica" id="dica-exemplo"></p>
   </div>
   <div id="bloco-primeiro" class="oculto">
    <h2>Primeiro acesso</h2>
-   <p class="dica">Ainda não há usuários neste navegador. Cadastre o organizador.</p>
+   <p class="dica">Ainda não há usuários neste aparelho. Cadastre o organizador.</p>
    <form id="form-primeiro">
     <label style="margin-top:10px">Nome</label><input id="p-nome">
     <label style="margin-top:10px">Matrícula</label><input id="p-mat">
     <label style="margin-top:10px">Senha</label><input id="p-senha" type="password">
     <button type="submit" style="margin-top:12px;width:100%">Criar organizador</button>
    </form>
+  </div>
+  <div style="margin-top:16px;border-top:1px solid #e2e8f0;padding-top:12px">
+   <label id="lbl-chave">Chave de sincronização</label>
+   <input id="l-chave" type="password" placeholder="Digite a chave">
+   <div class="acoes" style="margin-top:8px"><button type="button" class="sec" onclick="salvarChaveLogin()">Salvar chave</button></div>
+   <p class="dica">Digite uma vez neste aparelho. Use a chave que o organizador lhe passou.</p>
   </div>
  </div>
 </section>
@@ -104,6 +109,8 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid #e2e8f0;white-space:no
 <script>
 const KEY='registroPonto.v1';
 const CONF_KEY='registroPonto.nuvem';
+const CHAVE_KEY='registroPonto.chave';
+const PEND_KEY='registroPonto.cadastroPendente';
 const TIPOS={entrada:'Entrada',saida_almoco:'Saída almoço',retorno_almoco:'Retorno almoço',saida:'Saída'};
 const ORDEM=Object.keys(TIPOS);
 let db={usuarios:[],registros:[],relatorios:[]}, atual=null, aba='ponto', editUid=null;
@@ -131,20 +138,9 @@ function origemTag(r){return r.origem==='organizador'?`<span class="tag org">Aju
 
 function nuvemConf(){try{return JSON.parse(localStorage.getItem(CONF_KEY))||null;}catch(e){return null;}}
 function nuvemUrl(){const c=nuvemConf();return c&&c.url?c.url:'/.netlify/functions/ponto';}
+function obterChave(){return localStorage.getItem(CHAVE_KEY)||'';}
 
 function exemplos(){return {usuarios:[{id:'u1',nome:'ORGANIZADOR',matricula:'001',senha:'casaspotiguar01',perfil:'organizador',jornada:8}],registros:[],relatorios:[]};}
-function exemplosAntigos(){
- const m=mesAtual(), d1=m+'-01', d2=m+'-02';
- const r=(id,data,hora,tipo)=>({id,usuarioId:'u2',data,hora,tipo,origem:'app',exemplo:true});
- return {usuarios:[
-  {id:'u1',nome:'Ana Organizadora',matricula:'001',senha:'1234',perfil:'organizador',jornada:8,exemplo:true},
-  {id:'u2',nome:'Carlos Silva',matricula:'002',senha:'1111',perfil:'funcionario',jornada:8,exemplo:true},
-  {id:'u3',nome:'Juliana Rocha',matricula:'003',senha:'2222',perfil:'funcionario',jornada:6,exemplo:true}],
- registros:[
-  r('r1',d1,'08:00','entrada'),r('r2',d1,'12:00','saida_almoco'),r('r3',d1,'13:00','retorno_almoco'),r('r4',d1,'17:12','saida'),
-  r('r5',d2,'08:03','entrada'),r('r6',d2,'12:05','saida_almoco'),r('r7',d2,'13:00','retorno_almoco'),r('r8',d2,'17:00','saida')],
- relatorios:[]};
-}
 function normDb(){if(!Array.isArray(db.relatorios))db.relatorios=[];}
 function limparFicticios(){
  const ids=new Set(db.usuarios.filter(u=>u.exemplo).map(u=>u.id));
@@ -287,6 +283,74 @@ function atualizarRelogio(){
  if(r) r.textContent=new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
 }
 
+/* ===== Cadastro de usuários na nuvem ===== */
+function buscarCadastro(chave){
+ return fetch(nuvemUrl()+'?acao=cadastro',{method:'GET',headers:{'x-chave':chave}})
+  .then(r=>r.json().catch(()=>({})).then(j=>{if(!r.ok||!j.ok) throw new Error(j.erro||'falha');return j.usuarios||[];}));
+}
+function aplicarCadastro(lista){
+ if(!Array.isArray(lista)||!lista.length) return false;
+ const ids=new Set(lista.map(u=>u.id));
+ const orgs=db.usuarios.filter(u=>u.perfil==='organizador'&&!ids.has(u.id)&&!lista.some(n=>n.matricula===u.matricula));
+ db.usuarios=[...lista.map(u=>({...u})),...orgs];
+ db.relatorios=[];
+ salvar();
+ return true;
+}
+async function puxarCadastro(silencioso){
+ const chave=obterChave();
+ if(!chave||localStorage.getItem(PEND_KEY)) return false;
+ try{
+  const lista=await buscarCadastro(chave);
+  aplicarCadastro(lista);
+  if(atual){
+   const n=db.usuarios.find(u=>u.id===atual.id);
+   if(!n) return sair();
+   atual=n;renderAba();
+  } else renderLogin();
+  if(!silencioso) msg('Cadastro atualizado.','ok');
+  return true;
+ }catch(e){
+  if(!silencioso) msg('Não foi possível atualizar o cadastro agora. Confira a chave e a internet.','erro');
+  return false;
+ }
+}
+async function enviarCadastro(silencioso){
+ const chave=obterChave();
+ if(!chave){
+  localStorage.setItem(PEND_KEY,'1');
+  msg('Cadastro salvo neste aparelho. Informe a chave de sincronização (botão Sair, tela de entrada) para enviá-lo à nuvem.','erro');
+  return false;
+ }
+ const usuarios=db.usuarios.map(({id,nome,matricula,senha,perfil,jornada})=>({id,nome,matricula,senha,perfil,jornada}));
+ try{
+  const r=await fetch(nuvemUrl(),{method:'POST',headers:{'Content-Type':'application/json','x-chave':chave},body:JSON.stringify({acao:'cadastro',usuarios})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok||!j.ok) throw new Error(j.erro||'falha');
+  localStorage.removeItem(PEND_KEY);
+  if(!silencioso) msg('Cadastro enviado para a nuvem.','ok');
+  return true;
+ }catch(e){
+  localStorage.setItem(PEND_KEY,'1');
+  msg('Cadastro salvo neste aparelho, mas não chegou à nuvem. Confira a chave e a internet e use Enviar cadastro à nuvem.','erro');
+  return false;
+ }
+}
+async function salvarChaveLogin(){
+ const c=($('l-chave').value||'').trim();
+ if(!c) return msg('Digite a chave de sincronização.','erro');
+ try{
+  const lista=await buscarCadastro(c);
+  localStorage.setItem(CHAVE_KEY,c);
+  $('l-chave').value='';
+  if(!localStorage.getItem(PEND_KEY)) aplicarCadastro(lista);
+  renderLogin();
+  msg('Chave salva neste aparelho.','ok');
+ }catch(e){
+  msg('Chave não aceita ou sem conexão. Confira a chave com o organizador e a internet.','erro');
+ }
+}
+
 function renderLogin(){
  atual=null;
  $('app').classList.add('oculto');
@@ -295,7 +359,7 @@ function renderLogin(){
  $('bloco-entrar').classList.toggle('oculto',vazio);
  $('bloco-primeiro').classList.toggle('oculto',!vazio);
  $('l-usuario').innerHTML=db.usuarios.map(u=>`<option value="${esc(u.id)}">${esc(u.nome)} (${u.perfil==='organizador'?'organizador':'funcionário'})</option>`).join('');
- $('dica-exemplo').textContent='';
+ $('lbl-chave').textContent=obterChave()?'Chave de sincronização (salva neste aparelho)':'Chave de sincronização';
 }
 function entrar(u){
  atual=u;aba=u.perfil==='organizador'?'equipe':'ponto';editUid=null;
@@ -303,7 +367,10 @@ function entrar(u){
  $('app').classList.remove('oculto');
  $('quem').textContent=u.nome+' · '+(u.perfil==='organizador'?'Organizador':'Funcionário');
  renderAba();
- if(u.perfil==='organizador') puxarNuvem();
+ if(u.perfil==='organizador'){
+  if(localStorage.getItem(PEND_KEY)) enviarCadastro(true);
+  puxarNuvem();
+ } else puxarCadastro(true);
 }
 function sair(){editUid=null;renderLogin();}
 function mudarAba(a){aba=a;if(a!=='usuarios')editUid=null;renderAba();}
@@ -328,8 +395,7 @@ function renderBackup(org){
  <div class="acoes">
   <button class="sec" onclick="exportarDados()">Exportar dados</button>
   <button class="sec" onclick="$('arq-import').click()">Importar dados</button>
-  ${org?'<button class="sec" onclick="puxarNuvem(true)">Atualizar equipe agora</button><button class="sec" onclick="$(\'arq-mesclar\').click()">Receber registros por arquivo</button>':'<button onclick="enviarNuvem()">Enviar meus registros agora</button><button class="sec" onclick="enviarMeusRegistros()">Baixar arquivo de reserva</button>'}
-  ${org?'<button class="perigo" onclick="limparExemplos()">Limpar exemplos</button>':''}
+  ${org?'<button class="sec" onclick="enviarCadastro()">Enviar cadastro à nuvem</button><button class="sec" onclick="puxarNuvem(true)">Atualizar equipe agora</button><button class="sec" onclick="$(\'arq-mesclar\').click()">Receber registros por arquivo</button>':'<button class="sec" onclick="puxarCadastro()">Atualizar cadastro</button><button onclick="enviarNuvem()">Enviar meus registros agora</button><button class="sec" onclick="enviarMeusRegistros()">Baixar arquivo de reserva</button>'}
   <input type="file" id="arq-import" accept=".json,application/json" class="oculto" onchange="importarDados(this)">
   <input type="file" id="arq-mesclar" accept=".json,application/json" class="oculto" onchange="receberRegistros(this)">
  </div>
@@ -586,7 +652,9 @@ function salvarUsuario(){
   db.usuarios.push({id:'u'+Date.now(),nome,matricula:mat,senha,perfil,jornada:jor});
   msg('Usuário cadastrado.','ok');
  }
- editUid=null;salvar();renderAba();
+ editUid=null;salvar();
+ enviarCadastro(true);
+ renderAba();
 }
 function editarUsuario(id){editUid=id;renderAba();window.scrollTo(0,0);}
 function cancelarEdicaoUsuario(){editUid=null;renderAba();}
@@ -599,30 +667,25 @@ function excluirUsuario(id){
  db.registros=db.registros.filter(r=>r.usuarioId!==id);
  db.relatorios=[];
  if(editUid===id) editUid=null;
- salvar();msg('Usuário excluído.','ok');renderAba();
-}
-
-function limparExemplos(){
- const reais=db.usuarios.filter(u=>!u.exemplo);
- if(!reais.some(u=>u.perfil==='organizador')) return msg('Cadastre um organizador antes de apagar os exemplos.','erro');
- if(!confirm('Apagar os usuários e registros de exemplo?')) return;
- const ids=new Set(db.usuarios.filter(u=>u.exemplo).map(u=>u.id));
- db.usuarios=reais;
- db.registros=db.registros.filter(r=>!r.exemplo&&!ids.has(r.usuarioId));
- db.relatorios=[];
- salvar();msg('Exemplos apagados.','ok');
- if(!db.usuarios.some(u=>u.id===atual.id)) return sair();
- renderAba();
+ salvar();
+ enviarCadastro(true);
+ msg('Usuário excluído.','ok');renderAba();
 }
 
 /* ===== Envio automático pela nuvem (Netlify Function) ===== */
 function estadoNuvem(t){const el=$('estado-nuvem');if(el)el.textContent=t;}
 async function enviarNuvem(silencioso){
  if(!atual||atual.perfil==='organizador') return;
+ const chave=obterChave();
+ if(!chave){
+  estadoNuvem('Informe a chave de sincronização na tela de entrada (botão Sair).');
+  if(!silencioso) msg('Falta a chave de sincronização.','erro');
+  return;
+ }
  const pacote={tipo:'envio-ponto',de:atual.id,nome:atual.nome,matricula:atual.matricula,geradoEm:new Date().toISOString(),registros:db.registros.filter(r=>r.usuarioId===atual.id&&!r.exemplo)};
  try{
-  const r=await fetch(nuvemUrl(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({acao:'enviar',pacote})});
-  const j=await r.json();
+  const r=await fetch(nuvemUrl(),{method:'POST',headers:{'Content-Type':'application/json','x-chave':chave},body:JSON.stringify({acao:'enviar',pacote})});
+  const j=await r.json().catch(()=>({}));
   if(!r.ok||!j.ok) throw new Error(j.erro||'falha');
   localStorage.setItem(CONF_KEY,JSON.stringify({...(nuvemConf()||{}),ultimoEnvio:new Date().toISOString()}));
   estadoNuvem('Último envio ao organizador: '+new Date().toLocaleString('pt-BR'));
@@ -634,9 +697,11 @@ async function enviarNuvem(silencioso){
 }
 async function puxarNuvem(manual){
  if(!atual||atual.perfil!=='organizador') return;
+ const chave=obterChave();
+ if(!chave) return estadoNuvem('Informe a chave de sincronização na tela de entrada (botão Sair).');
  try{
-  const r=await fetch(nuvemUrl()+'?acao=receber',{method:'GET'});
-  const j=await r.json();
+  const r=await fetch(nuvemUrl()+'?acao=receber',{method:'GET',headers:{'x-chave':chave}});
+  const j=await r.json().catch(()=>({}));
   if(!r.ok||!j.ok) throw new Error(j.erro||'falha');
   let novos=0;
   (j.pacotes||[]).forEach(p=>{
@@ -743,6 +808,7 @@ $('form-primeiro').addEventListener('submit',e=>{
 
 carregar();
 renderLogin();
+puxarCadastro(true);
 setInterval(atualizarRelogio,1000);
 </script>
 </body>
