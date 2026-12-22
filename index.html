@@ -82,7 +82,7 @@ const today=()=>{const d=new Date();return `${d.getFullYear()}-${pad(d.getMonth(
 const monthNow=()=>today().slice(0,7);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const minOf=t=>{const [h,m]=t.split(':').map(Number);return h*60+m};
-const fmtTime=n=>`${Math.floor(Math.max(0,n)/60)}h${pad(Math.abs(Math.round(n))%60)}`;
+const fmtTime=n=>{const t=Math.round(n),a=Math.abs(t);return `${t<0?'-':''}${Math.floor(a/60)}h${pad(a%60)}`};
 const fmtDate=s=>{const [y,m,d]=s.split('-');return `${d}/${m}/${y}`};
 const fmtMonth=s=>{const [y,m]=s.split('-');return `${m}/${y}`};
 const sortRegs=(a,b)=>(a.data+a.hora).localeCompare(b.data+b.hora);
