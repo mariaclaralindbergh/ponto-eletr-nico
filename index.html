@@ -133,7 +133,7 @@ function enter(u){
  current=u;tab=u.perfil==='organizador'?'relatorios':'ponto';
  $('login').classList.add('hidden');$('app').classList.remove('hidden');
  $('who').textContent=`${u.nome} · ${u.perfil==='organizador'?'Organizador':'Funcionário'}`;
- render();if(isManager())pullCloud();else syncUsers()
+ render();if(isManager())pullCloud();else{syncUsers();pullMine();startAutoSync()}
 }
 function logout(){current=null;renderLogin()}
 function bioSuportado(){return !!(window.PublicKeyCredential&&navigator.credentials&&window.isSecureContext)}
@@ -190,7 +190,7 @@ function saveAccount(){
 function backupView(){
  return `<section class="card"><h2>Backup e sincronização</h2><div class="actions">
  <button class="secondary" onclick="exportData()">Exportar dados</button><button class="secondary" onclick="$('importFile').click()">Importar dados</button>
- ${isManager()?'<button class="secondary" onclick="pullCloud()">Atualizar equipe agora</button><button class="secondary" onclick="sendUsers()">Enviar cadastro à nuvem</button>':'<button class="secondary" onclick="syncUsers()">Atualizar cadastro</button><button onclick="sendMyRecords()">Enviar meus registros agora</button>'}
+ ${isManager()?'<button class="secondary" onclick="pullCloud()">Atualizar equipe agora</button><button class="secondary" onclick="sendUsers()">Enviar cadastro à nuvem</button>':'<button class="secondary" onclick="syncUsers();pullMine()">Atualizar cadastro</button><button onclick="sendMyRecords()">Enviar meus registros agora</button>'}
  <input id="importFile" class="hidden" type="file" accept=".json,application/json" onchange="importData(this)"></div><p id="cloudStatus" class="hint"></p><p class="foot">Dados salvos neste navegador. Use Exportar para guardar uma cópia ou levar para outro aparelho.</p></section>`
 }
 function pointView(){
@@ -260,14 +260,14 @@ function removeUser(id){if(id===current.id)return showMsg('Não é possível exc
 function addManual(){
  const usuarioId=$('manualUser').value,data=$('manualDate').value,hora=$('manualTime').value,tipo=$('manualType').value,motivo=$('manualReason').value.trim();
  if(!usuarioId||!data||!hora||!motivo)return showMsg('Preencha funcionário, data, hora e motivo.','error');
- db.registros.push({id:'r'+Date.now(),usuarioId,data,hora,tipo,origem:'organizador',motivo});saveDB();render();showMsg('Registro adicionado.')
+ const novo={id:'r'+Date.now(),usuarioId,data,hora,tipo,origem:'organizador',motivo};db.registros.push(novo);saveDB();sendAdjust([novo]);render();showMsg('Registro adicionado.')
 }
 function editRecord(id){
  const r=db.registros.find(x=>x.id===id);if(!r)return;
  const data=prompt('Data (AAAA-MM-DD):',r.data);if(data===null)return;
  const hora=prompt('Hora (HH:MM):',r.hora);if(hora===null)return;
  const motivo=prompt('Motivo do ajuste:',r.motivo||'');if(motivo===null||!motivo.trim())return showMsg('Informe o motivo do ajuste.','error');
- Object.assign(r,{data,hora,motivo:motivo.trim(),origem:'organizador'});saveDB();render();showMsg('Registro atualizado.')
+ Object.assign(r,{data,hora,motivo:motivo.trim(),origem:'organizador'});saveDB();sendAdjust([r]);render();showMsg('Registro atualizado.')
 }
 function deleteRecord(id){if(!confirm('Excluir este registro?'))return;db.registros=db.registros.filter(r=>r.id!==id);saveDB();render();showMsg('Registro excluído.')}
 function storeCode(){
@@ -477,6 +477,15 @@ function sendUsers(){const usuarios=db.usuarios.map(u=>({id:u.id,nome:u.nome,cpf
 async function pullCloud(){
  if(!isManager()||!getKey())return;
  try{const j=await cloudGet('receber');let added=0;(j.pacotes||[]).forEach(p=>(p.registros||[]).forEach(r=>{if(r?.id&&db.usuarios.some(u=>u.id===r.usuarioId)&&!db.registros.some(x=>x.id===r.id)){db.registros.push(r);added++}}));saveDB();$('cloudStatus').textContent=`Atualização concluída: ${added} registro(s) novo(s).`;render()}catch{$('cloudStatus').textContent='Não foi possível atualizar a equipe. Confira a chave e a conexão.'}
+}
+let autoSyncTimer=null;
+function startAutoSync(){if(autoSyncTimer)clearInterval(autoSyncTimer);autoSyncTimer=setInterval(()=>{if(current&&!isManager()&&!document.hidden)pullMine()},30000)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&current&&!isManager())pullMine()});
+window.addEventListener('focus',()=>{if(current&&!isManager())pullMine()});
+function sendAdjust(regs){const porUsuario={};regs.forEach(r=>{(porUsuario[r.usuarioId]??=[]).push(r)});Object.entries(porUsuario).forEach(([uid,rs])=>postCloud({acao:'enviar',pacote:{tipo:'ajuste-organizador',de:uid,nome:userName(uid),geradoEm:new Date().toISOString(),registros:rs}}))}
+async function pullMine(){
+ if(isManager()||!getKey()||!current)return;
+ try{const j=await cloudGet('receber');let mudou=0;(j.pacotes||[]).forEach(p=>(p.registros||[]).forEach(r=>{if(!r?.id||r.usuarioId!==current.id)return;const atual=db.registros.find(x=>x.id===r.id);if(!atual){db.registros.push(r);mudou++;return}if(r.origem==='organizador'&&['data','hora','tipo','motivo'].some(k=>atual[k]!==r[k])){Object.assign(atual,{data:r.data,hora:r.hora,tipo:r.tipo,motivo:r.motivo,origem:'organizador'});mudou++}}));if(mudou){saveDB();render()}}catch{}
 }
 function sendMyRecords(silent=false){
  if(!current||isManager())return;
