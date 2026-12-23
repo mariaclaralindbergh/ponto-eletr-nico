@@ -21,7 +21,6 @@
    <label>Usuário</label><select id="loginUser"></select>
    <label style="margin-top:10px">Senha</label><input id="loginPass" type="password" placeholder="Digite sua senha" required>
    <button type="submit">Entrar</button>
-   <button type="button" id="bioLogin" class="secondary hidden" onclick="entrarBiometria()">Entrar com facial/digital</button>
   </form>
  </div>
  <div id="firstBox" class="login-card hidden">
@@ -147,14 +146,6 @@ async function ativarBiometria(){
   const cred=await navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rp:{name:'Registro de Ponto'},user:{id:new TextEncoder().encode(current.id),name:current.nome,displayName:current.nome},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required'},timeout:60000}});
   const c=bioChaves();c[current.id]=bioB64(cred.rawId);localStorage.setItem(BIOKEY,JSON.stringify(c));render();showMsg('Acesso com facial/digital ativado neste aparelho.')
  }catch{showMsg('Não foi possível ativar a facial/digital. Tente novamente.','error')}
-}
-async function entrarBiometria(){
- const id=$('loginUser').value,c=bioChaves(),u=db.usuarios.find(x=>x.id===id);
- if(!u||!c[id])return showMsg('Ative a facial/digital dentro da sua conta antes de usar esta opção.','error');
- try{
-  await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),allowCredentials:[{type:'public-key',id:bioDeB64(c[id])}],userVerification:'required',timeout:60000}});
-  $('loginPass').value='';enter(u)
- }catch{showMsg('Não foi possível confirmar sua facial/digital.','error')}
 }
 $('loginForm').addEventListener('submit',e=>{e.preventDefault();const u=db.usuarios.find(x=>x.id===$('loginUser').value);if(!u||u.senha!==$('loginPass').value)return showMsg('Senha incorreta.','error');$('loginPass').value='';enter(u)});
 $('firstForm').addEventListener('submit',e=>{e.preventDefault();const n=$('firstName').value.trim(),m=$('firstMat').value.trim(),p=$('firstPass').value;if(!n||!m||!p)return showMsg('Preencha nome, matrícula e senha.','error');const u={id:'organizador-inicial',nome:n,matricula:m,senha:p,perfil:'organizador',jornada:8,escala:[1,2,3,4,5]};db.usuarios=db.usuarios.filter(x=>x.perfil!=='organizador');db.usuarios.unshift(u);saveDB();enter(u)});
@@ -505,7 +496,7 @@ function importData(input){
  rd.onload=()=>{try{const x=JSON.parse(rd.result);if(!Array.isArray(x.usuarios)||!Array.isArray(x.registros))throw Error();if(!confirm('Importar substituirá os dados salvos neste aparelho. Continuar?'))return;db=x;if(!Array.isArray(db.relatorios))db.relatorios=[];saveDB();current=null;renderLogin();showMsg('Dados importados.')}catch{showMsg('Arquivo inválido.','error')}input.value=''};
  rd.readAsText(f)
 }
-loadDB();renderLogin();setInterval(clockTick,1000);$('bioLogin').classList.toggle('hidden',!bioSuportado());
+loadDB();renderLogin();setInterval(clockTick,1000);
 </script>
 <script>
 (function(){
